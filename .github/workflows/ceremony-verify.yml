@@ -1,0 +1,94 @@
+name: Ceremony Verify
+
+on:
+  pull_request:
+    paths:
+      - "circuits/ceremony/**"
+      - "circuits/build/residence_final.zkey"
+      - "circuits/residence.circom"
+      - "circuits/scripts/verify-ceremony.mjs"
+      - "circuits/scripts/verify-ceremony.test.mjs"
+      - ".github/workflows/ceremony-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-ceremony:
+    name: Verify Phase-2 Ceremony Chain
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: circuits
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.22.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: circuits/pnpm-lock.yaml
+
+      - name: Cache circom
+        id: circom-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/circom
+          key: circom-2.2.3-${{ runner.os }}
+
+      - name: Install circom
+        if: steps.circom-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 -o "$HOME/.local/bin/circom" \
+            https://github.com/iden3/circom/releases/download/v2.2.3/circom-linux-amd64
+          chmod +x "$HOME/.local/bin/circom"
+
+      - name: Add circom to PATH
+        run: |
+          chmod +x "$HOME/.local/bin/circom"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile residence.circom (R1CS)
+        run: bash scripts/build.sh
+
+      - name: Cache Phase-1 Powers of Tau
+        id: ptau-cache
+        uses: actions/cache@v4
+        with:
+          path: circuits/build/ppot_0080_13.ptau
+          key: ppot-0080-13-v1
+
+      - name: Download Phase-1 Powers of Tau
+        if: steps.ptau-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o build/ppot_0080_13.ptau \
+            https://pse-trusted-setup-ppot.s3.eu-central-1.amazonaws.com/pot28_0080/ppot_0080_13.ptau
+
+      - name: Run ceremony verification unit tests
+        run: node --test scripts/verify-ceremony.test.mjs
+
+      - name: Verify full Phase-2 chain (snarkjs zkey verify + TRANSCRIPT.md)
+        run: |
+          ZKEY="build/residence_final.zkey"
+          if ls build/ceremony/residence_[0-9][0-9][0-9][0-9].zkey >/dev/null 2>&1; then
+            ZKEY=$(ls build/ceremony/residence_[0-9][0-9][0-9][0-9].zkey | sort | tail -1)
+          fi
+          echo "Verifying zkey: $ZKEY"
+          node scripts/verify-ceremony.mjs \
+            --zkey "$ZKEY" \
+            --r1cs build/residence.r1cs \
+            --ptau build/ppot_0080_13.ptau \
+            --transcript ceremony/TRANSCRIPT.md
