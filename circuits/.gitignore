@@ -4,5 +4,5 @@ build/*.ptau
 build/*.r1cs
 build/*.sym
 build/residence_js/
-# committed: the zkey and wasm match the verifying key deployed on testnet
+# scratch directory used by scripts/ceremony.sh; committed phase-2 contributions live in ceremony/residence_NNNN.zkey
 build/ceremony/

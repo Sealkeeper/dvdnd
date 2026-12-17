@@ -6,6 +6,9 @@ on:
       - "circuits/ceremony/**"
       - "circuits/build/residence_final.zkey"
       - "circuits/residence.circom"
+      - "circuits/.gitignore"
+      - "circuits/scripts/contribute.sh"
+      - "circuits/scripts/contribute-zkey.mjs"
       - "circuits/scripts/verify-ceremony.mjs"
       - "circuits/scripts/verify-ceremony.test.mjs"
       - ".github/workflows/ceremony-verify.yml"
@@ -77,17 +80,20 @@ jobs:
           curl -fsSL --retry 3 -o build/ppot_0080_13.ptau \
             https://pse-trusted-setup-ppot.s3.eu-central-1.amazonaws.com/pot28_0080/ppot_0080_13.ptau
 
-      - name: Run ceremony verification unit tests
+      - name: Run ceremony verification unit & E2E tests
         run: node --test scripts/verify-ceremony.test.mjs
 
       - name: Verify full Phase-2 chain (snarkjs zkey verify + TRANSCRIPT.md)
         run: |
           ZKEY="build/residence_final.zkey"
-          if ls build/ceremony/residence_[0-9][0-9][0-9][0-9].zkey >/dev/null 2>&1; then
-            ZKEY=$(ls build/ceremony/residence_[0-9][0-9][0-9][0-9].zkey | sort | tail -1)
+          EXTRA_ARGS="--require-beacon"
+          if ls ceremony/residence_[0-9][0-9][0-9][0-9].zkey >/dev/null 2>&1; then
+            ZKEY=$(ls ceremony/residence_[0-9][0-9][0-9][0-9].zkey | sort | tail -1)
+            EXTRA_ARGS=""
           fi
           echo "Verifying zkey: $ZKEY"
           node scripts/verify-ceremony.mjs \
+            $EXTRA_ARGS \
             --zkey "$ZKEY" \
             --r1cs build/residence.r1cs \
             --ptau build/ppot_0080_13.ptau \
